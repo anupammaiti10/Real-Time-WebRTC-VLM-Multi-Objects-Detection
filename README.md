@@ -100,6 +100,23 @@ services:
     ports:
       - "4040:4040"  # Optional ngrok web UI
 ````
+### 🔧 Vite ngrok Host Configuration
+
+Update `frontend/vite.config.ts` so the `server.allowedHosts` list contains YOUR current ngrok hostname (the part before `.ngrok-free.app`).  
+Each new ngrok session gives a new subdomain—edit this value (or set an env var) before starting.
+
+Example after replacing:
+```ts
+allowedHosts: ["your-tunnel-id.ngrok-free.app"]
+```
+
+If you prefer an environment variable:
+```bash
+# Bash / Linux / macOS
+export NGROK_HOST=your-tunnel-id.ngrok-free.app
+# Windows PowerShell
+$env:NGROK_HOST="your-tunnel-id.ngrok-free.app"
+```
 
 ### After Start
 - Frontend (local): http://localhost:3000

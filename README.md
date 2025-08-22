@@ -1,189 +1,179 @@
 # WebRTC Real-time Object Detection
 
-A real-time multi-object detection system that streams video from phone to browser via WebRTC, performs inference, and overlays detection results.
+Real-time multi-object detection streaming phone camera → browser via WebRTC with per-frame metrics.
 
-## 🚀 Quick Start
+## 🚀 Quick Start (Local)
 
-### One-Command Launch
 ```bash
-chmod +x start.sh && ./start.sh
+npm install
+npm start   # starts signaling / API on :3001
+npm run dev      # starts Vite frontend on :3000
 ```
 
-Or with Docker:
-```bash
-docker-compose up --build
+Open viewer (laptop):
 ```
+http://localhost:3000?room=demo123&mode=viewer
+```
+Open streamer (phone):
+```
+http://<your-laptop-local-ip>:3000?room=demo123&mode=streamer
+```
+Tap Start on phone.
 
-## 📋 Features
+## 🌐 Public Access via ngrok
 
-- **Real-time WebRTC streaming** from phone camera to browser
-- **Multi-object detection** with bounding box overlays
-- **Dual inference modes**: WASM (low-resource) and Server (high-performance)
-- **Live metrics collection** with latency, FPS, and bandwidth tracking
-- **Mobile-friendly** - works with any phone browser
-- **One-click deployment** with Docker support
+1. Install ngrok: https://ngrok.com/download  
+2. Expose frontend (port 3000):
+   ```bash
+   ngrok http 3000
+   ```
+3. Copy the https tunnel host, e.g. `https://swift-otter-1234.ngrok-free.app`
+4. Update `webrtc.ts` signaling base URL (if signaling also tunneled) or tunnel port 3001 separately:
+   ```bash
+   ngrok http 3001   # optional if phone cannot reach local signaling directly
+   ```
+5. In `vite.config.ts` add allowedHosts entry (see patch below).
+6. Use viewer URL:
+   ```
+   https://swift-otter-1234.ngrok-free.app?room=demo123&mode=viewer
+   ```
+   On phone:
+   ```
+   https://swift-otter-1234.ngrok-free.app?room=demo123&mode=streamer
+   ```
 
-## 🔧 Modes
+## 🔐 HTTPS / Camera Note
+Mobile browsers require secure origin (HTTPS) for camera. ngrok provides HTTPS automatically.
 
-### WASM Mode (Low Resource)
-- Client-side inference using ONNX.js
-- Optimized for laptops without GPU
-- Input downscaled to 320×240
-- Adaptive sampling at 10-15 FPS
-- No server-side processing required
+## 🐳 Docker Compose (Frontend + Server + ngrok)
 
-### Server Mode (High Performance)
-- Server-side inference with full resolution
-- Better accuracy and higher FPS
-- Requires more computational resources
-- Suitable for production deployments
+Follow exactly this sequence:
 
-## 📱 Usage
+1. Sign up / log in at https://dashboard.ngrok.com and copy your Authtoken.
+2. Set the token in your shell as VITE_NGROK_AUTH_TOKEN.
+   - Bash (Linux/macOS):
+     ```bash
+     export VITE_NGROK_AUTH_TOKEN=YOUR_NGROK_AUTHTOKEN
+     ```
+   - PowerShell (Windows):
+     ```powershell
+     $env:VITE_NGROK_AUTH_TOKEN="YOUR_NGROK_AUTHTOKEN"
+     ```
+3. Run Docker Compose (builds images, creates containers):
+   ```bash
+   docker compose up --build
+Compose file:
+```yaml
+version: "3.8"
 
-1. **Start the application** using the start script
-2. **Open browser** at `http://localhost:3000`
-3. **Configure mode**:
-   - Select "Browser (Viewer)" for the display device
-   - Choose WASM or Server inference mode
-4. **Connect phone**:
-   - Scan the QR code with your phone
-   - Or copy the URL to your phone browser
-   - Grant camera permissions
-   - Tap "Start" to begin streaming
-5. **View results** with real-time object detection overlays
+services:
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: frontend
+    ports:
+      - "3000:3000"
+    environment:
+      - VITE_API_BASE=http://server:3001   # Used by frontend to call backend inside the compose network
+    depends_on:
+      - server
+
+  server:
+    build:
+      context: ./server
+      dockerfile: Dockerfile
+    container_name: server
+    ports:
+      - "3001:3001"
+
+  ngrok:
+    image: ngrok/ngrok:latest
+    container_name: ngrok
+    depends_on:
+      - frontend
+    command:
+      http
+      frontend:3000
+    environment:
+      - NGROK_AUTHTOKEN=${VITE_NGROK_AUTH_TOKEN}  # Provide in .env or shell
+    ports:
+      - "4040:4040"  # Optional ngrok web UI
+````
+
+### After Start
+- Frontend (local): http://localhost:3000
+- Server (API / signaling): http://localhost:3001
+- ngrok dashboard: http://localhost:4040 (shows assigned public https URL)
+- Public viewer URL (replace with actual tunnel): https://<random>.ngrok-free.app?room=demo123&mode=viewer
+- Public streamer URL (phone): https://<random>.ngrok-free.app?room=demo123&mode=streamer
+
+### Notes
+- Frontend talks to server via internal DNS name server:3001 (set in VITE_API_BASE).
+- If you also need to tunnel the signaling port separately, run a second ngrok instance for 3001 or switch to a unified reverse proxy.
+- For production, replace Vite dev server with a static build (npm run build) served by a lightweight HTTP server.
+
+// ...existing content below...
+## 🔧 Inference Modes
+WASM (client) or Server (POST /api/detect). Mock detections fallback.
 
 ## 📊 Metrics
+Click Export Metrics (viewer) → `metrics.json` (latency, FPS, bandwidth).
 
-The system automatically collects performance metrics:
-- **Latency**: End-to-end processing time (median, P95)
-- **FPS**: Processing frames per second
-- **Bandwidth**: Upload/download rates
-
-Export metrics as `metrics.json` using the "Export Metrics" button.
-
-## 🏗️ Architecture
-
-```
-Phone Browser     →     WebRTC     →     Browser Client
-    (Camera)            (P2P)           (Object Detection)
-                           ↕
-                   Signaling Server
-                    (Socket.io)
-```
-
-### Components
-- **Signaling Server**: Node.js + Socket.io for WebRTC coordination
-- **Frontend**: React + TypeScript for UI and inference
-- **Object Detection**: ONNX.js with YOLOv5n model
-- **WebRTC**: Peer-to-peer video streaming
-- **Metrics**: Real-time performance monitoring
-
-## 🐳 Docker Deployment
-
-The included `docker-compose.yml` provides a complete deployment:
-
-```yaml
-services:
-  webrtc-object-detection:
-    build: .
-    ports:
-      - "3000:3000"  # Frontend
-      - "3001:3001"  # Signaling server
-```
-
-## 🛠️ Development
-
-### Prerequisites
-- Node.js 18+
-- Modern browser with WebRTC support
-- Camera-enabled mobile device
-
-### Local Setup
-```bash
-# Install dependencies
-npm install
-cd server && npm install && cd ..
-
-# Start development servers
-npm run server &  # Signaling server
-npm run dev       # Frontend
+## 🌉 DataChannel Frame Contract
+JSON per frame:
+```json
+{
+  "timestamp": "2025-08-22T18:33:32.529Z",
+  "summary": {
+    "median_latency_ms": 1.7,
+    "p95_latency_ms": 14.1,
+    "average_fps": 10.81,
+    "current_fps": 17,
+    "total_frames": 281,
+    "duration_seconds": 25.99,
+    "uplink_kbps": 0,
+    "downlink_kbps": 0
+  },
+  "raw_data": [
+    {
+      "timestamp": 55717.29999999888,
+      "latency_ms": 6.2
+    },
+    {
+      "timestamp": 55719.5,
+      "latency_ms": 0.9
+    },
+    {
+      "timestamp": 55724.699999999255,
+      "latency_ms": 0.8
+    },
+    {
+      "timestamp": 55821.699999999255,
+      "latency_ms": 1.5
+    },
+]
+}
 ```
 
-### Build
-```bash
-npm run build
-```
+## 🛠️ Ngrok Configuration Steps Summary
+1. Run local services.
+2. Start ngrok for each needed port.
+3. Put ngrok hostname into:
+   - `vite.config.ts` → `server.allowedHosts`
+   - (Optional) `.env` or constant consumed by signaling client (webrtc.ts)
+4. Reload pages using HTTPS ngrok URL.
 
-## 📈 Performance
-
-### Low Resource Mode (WASM)
-- **Input Resolution**: 320×240
-- **Target FPS**: 10-15
-- **Memory Usage**: ~200MB
-- **CPU**: Single core sufficient
-
-### High Performance Mode (Server)
-- **Input Resolution**: 640×480+
-- **Target FPS**: 20-30
-- **Memory Usage**: ~500MB+
-- **CPU**: Multi-core recommended
-
-## 🔒 Security
-
-- Peer-to-peer WebRTC connections
-- No video data stored on server
-- STUN servers for NAT traversal
-- Local inference by default
-
-## 📝 Backpressure Policy
-
-The system implements adaptive quality control:
-
-1. **Frame dropping** when processing can't keep up
-2. **Dynamic resolution** scaling based on performance
-3. **Adaptive bitrate** for network conditions
-4. **Queue management** to prevent memory buildup
-
-## 🚀 Next Improvements
-
-1. **Model optimization**: Implement actual YOLOv5n ONNX model
-2. **GPU acceleration**: WebGL backend for better performance
-3. **Advanced tracking**: Object persistence across frames
-4. **Cloud inference**: Integration with cloud vision APIs
-5. **Mobile optimization**: PWA with offline capabilities
-
-## 📄 License
-
-MIT License - see LICENSE file for details.
-
----
-
-## 🎥 Demo Video
-
-A 1-minute Loom video demonstration will be available showing:
-- Live phone-to-browser streaming
-- Real-time object detection overlays
-- Performance metrics display
-- Key improvements roadmap
+## 🚀 Next Improvement (Demo Line)
+Deploy real YOLO model server-side and compare latency vs client WASM.
 
 ## 🐛 Troubleshooting
+| Issue | Fix |
+|-------|-----|
+| No video on viewer | Ensure streamer pressed Start; renegotiation logs present |
+| 0 metrics | Viewer must be connected and processing frames |
+| Camera blocked | Use HTTPS (ngrok) |
+| ICE failure | Try different network or add TURN server credentials |
 
-### Common Issues
-
-**Camera not working on phone:**
-- Ensure HTTPS connection (required for camera access)
-- Grant camera permissions in browser
-- Try refreshing the page
-
-**WebRTC connection fails:**
-- Check firewall settings
-- Ensure both devices are on same network for local testing
-- STUN servers may be blocked in restrictive networks
-
-**Poor performance:**
-- Switch to WASM mode for low-resource devices
-- Close other browser tabs
-- Ensure stable network connection
-
-### Debug Mode
-Add `?debug=1` to URL for additional logging information.
+## 📄 License
+MIT

@@ -1,0 +1,36 @@
+version: "3.8"
+
+services:
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: frontend
+    ports:
+      - "3000:3000"
+    environment:
+      - VITE_API_BASE=http://server:3001
+    depends_on:
+      - server
+
+  server:
+    build:
+      context: ./server
+      dockerfile: Dockerfile
+    container_name: server
+    ports:
+      - "3001:3001"
+
+  ngrok:
+    image: ngrok/ngrok:latest
+    container_name: ngrok
+    depends_on:
+      - frontend
+    command: 
+      http
+      frontend:3000 
+
+    environment:
+      - NGROK_AUTHTOKEN=${VITE_NGROK_AUTH_TOKEN}
+    ports:
+      - "4040:4040" # Optional: dashboard to check ngrok status
